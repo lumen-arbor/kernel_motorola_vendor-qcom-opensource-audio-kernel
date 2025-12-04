@@ -245,7 +245,11 @@ static int wcd_gpio_get(struct gpio_chip *chip, unsigned int pin)
 	return value;
 }
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 17, 0)
+static int wcd_gpio_set(struct gpio_chip *chip, unsigned int pin, int value)
+#else
 static void wcd_gpio_set(struct gpio_chip *chip, unsigned int pin, int value)
+#endif
 {
 	struct wcd_gpio_priv *priv_data = gpiochip_get_data(chip);
 	unsigned long config;
@@ -253,6 +257,10 @@ static void wcd_gpio_set(struct gpio_chip *chip, unsigned int pin, int value)
 	config = pinconf_to_config_packed(PIN_CONFIG_OUTPUT, value);
 
 	wcd_config_set(priv_data->ctrl, pin, &config, 1);
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 17, 0)
+	return 0;
+#endif
 }
 
 static const struct gpio_chip wcd_gpio_chip = {
