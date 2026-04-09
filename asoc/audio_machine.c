@@ -55,6 +55,7 @@
 #undef MSM_AUDIO_DEFINE_BACKEND_NAMES
 #include "msm_common.h"
 #include "msm_dailink.h"
+#include <linux/regulator/consumer.h>
 
 #define DRV_NAME "canoe-asoc-snd"
 #define __CHIPSET__ "CANOE "
@@ -121,6 +122,7 @@ struct msm_asoc_mach_data {
 	struct device_node *dmic45_gpio_p; /* used by pinctrl API */
 	struct device_node *dmic67_gpio_p; /* used by pinctrl API */
 	struct pinctrl *usbc_en2_gpio_p; /* used by pinctrl API */
+	struct regulator *slave_vdd;
 	bool is_afe_config_done;
 	struct device_node *wcd_usbss_handle;
 	struct clk *lpass_audio_hw_vote;
@@ -362,6 +364,38 @@ static struct snd_soc_ops msm_common_be_ops = {
 	.shutdown = msm_common_snd_shutdown,
 };
 
+static int dmic_enable_regulator(struct msm_asoc_mach_data *pdata)
+{
+	int rc = 0;
+
+	if (pdata->slave_vdd == NULL)
+		return -EINVAL;
+
+	rc = regulator_enable(pdata->slave_vdd);
+	if (rc) {
+		pr_err_ratelimited("%s: dmic regulator enable failed %d\n", __func__, rc);
+		return rc;
+	}
+	pr_info("%s dmic vdd regulator enabled\n", __func__);
+	return 0;
+}
+
+static int dmic_disable_regulator(struct msm_asoc_mach_data *pdata)
+{
+	int rc = 0;
+
+	if (pdata->slave_vdd == NULL)
+		return -EINVAL;
+
+	rc = regulator_disable(pdata->slave_vdd);
+	if (rc) {
+		pr_err_ratelimited("%s: dmic regulator disable failed %d\n", __func__, rc);
+		return rc;
+	}
+	pr_info("%s dmic vdd regulator disabled\n", __func__);
+	return 0;
+}
+
 static int msm_dmic_event(struct snd_soc_dapm_widget *w,
 			  struct snd_kcontrol *kcontrol, int event)
 {
@@ -422,6 +456,7 @@ static int msm_dmic_event(struct snd_soc_dapm_widget *w,
 	case SND_SOC_DAPM_PRE_PMU:
 		(*dmic_gpio_cnt)++;
 		if (*dmic_gpio_cnt == 1) {
+			dmic_enable_regulator(pdata);
 			ret = msm_cdc_pinctrl_select_active_state(
 						dmic_gpio);
 			if (ret < 0) {
@@ -435,6 +470,7 @@ static int msm_dmic_event(struct snd_soc_dapm_widget *w,
 	case SND_SOC_DAPM_POST_PMD:
 		(*dmic_gpio_cnt)--;
 		if (*dmic_gpio_cnt == 0) {
+			dmic_disable_regulator(pdata);
 			ret = msm_cdc_pinctrl_select_sleep_state(
 					dmic_gpio);
 			if (ret < 0) {
@@ -1174,6 +1210,29 @@ static struct snd_soc_dai_link msm_va_cdc_dma_be_dai_links[] = {
  * ------------------------------------
  */
 static struct snd_soc_dai_link msm_mi2s_dai_links[] = {
+#if IS_ENABLED(CONFIG_SND_SOC_AW882XX_PRI_MI2S)
+	{
+		.name = LPASS_BE_PRI_MI2S_RX,
+		.stream_name = LPASS_BE_PRI_MI2S_RX,
+		.playback_only = 1,
+		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
+				SND_SOC_DPCM_TRIGGER_POST},
+		.ops = &msm_common_be_ops,
+		.ignore_suspend = 1,
+		.ignore_pmdown_time = 1,
+		SND_SOC_DAILINK_REG(pri_mi2s_rx_aw882xx),
+	},
+	{
+		.name = LPASS_BE_PRI_MI2S_TX,
+		.stream_name = LPASS_BE_PRI_MI2S_TX,
+		.capture_only = 1,
+		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
+				SND_SOC_DPCM_TRIGGER_POST},
+		.ops = &msm_common_be_ops,
+		.ignore_suspend = 1,
+		SND_SOC_DAILINK_REG(pri_mi2s_tx_aw882xx),
+	},
+#else
 	{
 		.id = MSM_AUDIO_BE_PRI_MI2S_RX,
 		.playback_only = 1,
@@ -1193,6 +1252,7 @@ static struct snd_soc_dai_link msm_mi2s_dai_links[] = {
 		.ignore_suspend = 1,
 		SND_SOC_DAILINK_REG(pri_mi2s_tx),
 	},
+#endif
 	{
 		.id = MSM_AUDIO_BE_SEC_MI2S_RX,
 		.playback_only = 1,
@@ -2902,6 +2962,14 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 	if (pdata->dmic67_gpio_p)
 		msm_cdc_pinctrl_set_wakeup_capable(pdata->dmic67_gpio_p, false);
 
+	pdata->slave_vdd = devm_regulator_get(&pdev->dev, "dmic-vdd");
+	dev_info(&pdev->dev, "%s: dmic-vdd-supply supported\n", __func__);
+	if (IS_ERR(pdata->slave_vdd)) {
+		ret = PTR_ERR(pdata->slave_vdd);
+		if (ret != -EPROBE_DEFER)
+			dev_err(&pdev->dev, "%s: get dmic-vdd-supply failed, ret=%d\n",
+					__func__, ret);
+	}
 	msm_common_snd_init(pdev, card);
 
 	/* Register LPASS audio hw vote */

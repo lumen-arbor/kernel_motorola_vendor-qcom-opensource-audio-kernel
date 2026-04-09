@@ -48,6 +48,7 @@ def define_art(target):
             "lpass_bt_swr_dlkm",
             "qmp_dlkm",
             "wsa885x_i2c_dlkm",
+            "aw882xx_dlkm",
             "simple_amp_dlkm"
         ],
         config_options = [
@@ -71,5 +72,6 @@ def define_art(target):
             "CONFIG_SND_SOC_QMP",
             "CONFIG_SND_SOC_WSA885X_I2C",
             "CONFIG_SND_SOC_SIMPLE_AMP",
+            "CONFIG_SND_SOC_AW882XX_PRI_MI2S",
         ]
     )

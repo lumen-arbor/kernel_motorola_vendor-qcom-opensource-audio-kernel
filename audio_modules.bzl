@@ -240,6 +240,7 @@ audio_modules.register(
             ":%b_wcd9378_dlkm",
             ":%b_wcd938x_dlkm",
             ":%b_wcd937x_dlkm",
+            ":%b_aw882xx_dlkm",
 	],
     conditional_deps = {
         "CONFIG_SND_SOC_ROULEUR": [
@@ -671,5 +672,22 @@ audio_modules.register(
     config_option = "CONFIG_SND_SOC_ROULEUR_SLAVE",
     srcs = ["rouleur_slave.c"],
     deps = [":%b_swr_dlkm",
+    ],
+)
+
+# >>>> AW882XX MODULES <<<<
+audio_modules.register(
+    name = "aw882xx_dlkm",
+    path = ASOC_CODECS_PATH + "/aw882xx",
+    config_option = "CONFIG_SND_SOC_AW882XX",
+    srcs = [
+        "src/aw882xx.c",
+        "src/aw882xx_dsp.c",
+        "src/aw882xx_init.c",
+        "src/aw882xx_spin.c",
+        "src/aw882xx_calib.c",
+        "src/aw882xx_device.c",
+        "src/aw882xx_monitor.c",
+        "src/aw882xx_bin_parse.c",
     ],
 )
