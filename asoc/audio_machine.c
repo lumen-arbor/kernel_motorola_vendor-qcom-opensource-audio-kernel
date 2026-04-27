@@ -129,6 +129,7 @@ struct msm_asoc_mach_data {
 	int core_audio_vote_count;
 	u32 wsa_max_devs;
 	int wcd_disabled;
+	int aw882xx_hac_enable;
 	int (*get_dev_num)(struct snd_soc_component *);
 	int backend_used;
 	struct prm_earpa_hw_intf_config upd_config;
@@ -1694,6 +1695,7 @@ static int msm_populate_dai_link_component_of_node(
 	struct device_node *np = NULL;
 	int codecs_enabled = 0;
 	struct snd_soc_dai_link_component *codecs_comp = NULL;
+	struct msm_asoc_mach_data *pdata = snd_soc_card_get_drvdata(card);
 
 	if (!cdev) {
 		dev_err_ratelimited(cdev, "%s: Sound card device memory NULL\n", __func__);
@@ -1703,6 +1705,18 @@ static int msm_populate_dai_link_component_of_node(
 	for (i = 0; i < card->num_links; i++) {
 		if (dai_link[i].init == NULL)
 			dai_link[i].init = &msm_common_dai_link_init;
+
+#if IS_ENABLED(CONFIG_SND_SOC_AW882XX_PRI_MI2S)
+		if (pdata && pdata->aw882xx_hac_enable != 1) {
+			if (!strcmp(dai_link[i].name, LPASS_BE_PRI_MI2S_RX) ||
+			    !strcmp(dai_link[i].name, LPASS_BE_PRI_MI2S_TX)) {
+				if (dai_link[i].num_codecs > 2) {
+					dai_link[i].num_codecs = 2;
+					dev_info(cdev, "%s: HAC codec not supported, reducing codec count to 2\n", __func__);
+				}
+			}
+		}
+#endif
 
 		/* populate codec_of_node for snd card dai links */
 		if (dai_link[i].num_codecs > 0) {
@@ -2870,7 +2884,10 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 		__func__, pdev->dev.of_node->full_name, ret);
 		pdata->wsa_max_devs = 0;
 	}
-
+	of_property_read_u32(pdev->dev.of_node, "aw882xx_hac_supported",
+		&pdata->aw882xx_hac_enable);
+	dev_info(&pdev->dev,
+		"%s: aw882xx_hac_enable = %d\n", __func__, pdata->aw882xx_hac_enable);
 	/* Check if WSA2 Backends were used for dedicated usecase */
 	pdata->dedicated_wsa2 = of_find_property(pdev->dev.of_node,
 				"qcom,dedicated-wsa2", NULL);
