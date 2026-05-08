@@ -1231,11 +1231,19 @@ static void aw882xx_request_firmware(struct work_struct *work)
 			container_of(work, struct aw882xx, fw_work.work);
 	const struct firmware *cont = NULL;
 	struct aw_container *aw_cfg = NULL;
+	const char *acf_bin_name = NULL;
 
 	aw882xx->fw_status = AW_DEV_FW_FAILED;
-	ret = request_firmware(&cont, ACF_BIN_NAME, aw882xx->dev);
+	aw_dev_info(aw882xx->dev, "hac_enable %d", aw882xx->hac_enable);
+	if (aw882xx->hac_enable) {
+		acf_bin_name = ACF_BIN_HAC_NAME;
+	} else {
+		acf_bin_name = ACF_BIN_NAME;
+	}
+
+	ret = request_firmware(&cont, acf_bin_name, aw882xx->dev);
 	if ((ret) || (!cont)) {
-		aw_dev_info(aw882xx->dev, "load [%s] failed!", ACF_BIN_NAME);
+		aw_dev_info(aw882xx->dev, "load [%s] failed!", acf_bin_name);
 		if (aw882xx->fw_retry_cnt == AW_READ_CHIPID_RETRIES) {
 			aw882xx->fw_retry_cnt = 0;
 		} else {
@@ -1243,14 +1251,14 @@ static void aw882xx_request_firmware(struct work_struct *work)
 			/* sleep 1s */
 			msleep(1000);
 			aw_dev_info(aw882xx->dev, "load [%s] try [%d]!",
-						ACF_BIN_NAME, aw882xx->fw_retry_cnt);
+						acf_bin_name, aw882xx->fw_retry_cnt);
 			aw882xx_request_firmware(work);
 		}
 		return;
 	}
 
 	aw_dev_info(aw882xx->dev, "load [%s] , file size: [%zu]",
-			ACF_BIN_NAME, cont ? cont->size : 0);
+			acf_bin_name, cont ? cont->size : 0);
 
 	mutex_lock(&g_aw882xx_lock);
 	if (g_awinic_cfg == NULL) {
@@ -1266,7 +1274,7 @@ static void aw882xx_request_firmware(struct work_struct *work)
 		release_firmware(cont);
 		ret = aw882xx_dev_parse_check_acf(aw_cfg);
 		if (ret) {
-			aw_dev_err(aw882xx->dev, "Load [%s] failed ....!", ACF_BIN_NAME);
+			aw_dev_err(aw882xx->dev, "Load [%s] failed ....!", acf_bin_name);
 			vfree(aw_cfg);
 			aw_cfg = NULL;
 			mutex_unlock(&g_aw882xx_lock);
@@ -1276,7 +1284,7 @@ static void aw882xx_request_firmware(struct work_struct *work)
 	} else {
 		aw_cfg = g_awinic_cfg;
 		release_firmware(cont);
-		aw_dev_info(aw882xx->dev, "[%s] already loaded...", ACF_BIN_NAME);
+		aw_dev_info(aw882xx->dev, "[%s] already loaded...", acf_bin_name);
 	}
 	mutex_unlock(&g_aw882xx_lock);
 
@@ -2309,6 +2317,7 @@ static int aw882xx_parse_dt(struct device *dev, struct aw882xx *aw882xx,
 	int32_t dc_enable = 0;
 	int32_t sync_enable = 0;
 	uint32_t mute_sync = 0;
+	uint32_t hac_enable = 0;
 
 	/*gpio dts parser*/
 	ret = aw882xx_parse_gpio_dt(aw882xx, np);
@@ -2352,6 +2361,12 @@ static int aw882xx_parse_dt(struct device *dev, struct aw882xx *aw882xx,
 
 	aw882xx_parse_rename_flag_dt(aw882xx);
 	aw882xx_parse_sync_load_dt(aw882xx);
+
+	ret = of_property_read_u32(np, "hac_supported", &hac_enable);
+	if (ret < 0) {
+		hac_enable = 0;
+	}
+	aw882xx->hac_enable = hac_enable;
 
 	return 0;
 }

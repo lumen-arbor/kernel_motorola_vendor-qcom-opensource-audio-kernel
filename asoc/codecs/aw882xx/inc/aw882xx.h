@@ -34,6 +34,7 @@
 #define AW_I2C_RETRY_DELAY		5	/* 5 ms */
 
 #define ACF_BIN_NAME	"aw882xx_acf.bin"
+#define ACF_BIN_HAC_NAME	"aw882xx_acf_hac.bin"
 
 #define AW882XX_RATES SNDRV_PCM_RATE_8000_48000
 #define AW882XX_FORMATS (SNDRV_PCM_FMTBIT_S16_LE | \
@@ -183,6 +184,7 @@ struct aw882xx {
 	unsigned char allow_pw;		/* allow power */
 	uint32_t rename_flag;
 	unsigned char sync_load;	/* sync load fw */
+	unsigned char hac_enable;
 
 	int reset_gpio;
 	int irq_gpio;
@@ -213,4 +215,3 @@ int aw882xx_hw_reset(struct aw882xx *aw882xx);
 
 
 #endif
-
