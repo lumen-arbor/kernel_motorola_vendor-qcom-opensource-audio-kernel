@@ -95,6 +95,9 @@ static const struct snd_kcontrol_new name##_mux = \
 
 #define COMP_MAX_COEFF 25
 
+#define RX0_DATAHUB_CH0_HAPTICS_VAL 0x82
+#define RX0_DATAHUB_CH0_RESET_VAL   0x00
+
 struct wcd_imped_val {
 	u32 imped_val;
 	u8 index;
@@ -512,6 +515,7 @@ struct lpass_cdc_rx_macro_priv {
 	bool pre_dev_up;
 	bool hph_pwr_mode;
 	bool hph_hd2_mode;
+	bool bypass_startup_pulse;
 	struct mutex mclk_lock;
 	struct mutex swr_clk_lock;
 	struct rx_swr_ctrl_data *swr_ctrl_data;
@@ -976,7 +980,11 @@ static int lpass_cdc_rx_macro_int_dem_inp_mux_put(struct snd_kcontrol *kcontrol,
 				     struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_dapm_widget *widget =
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
+		snd_soc_dapm_kcontrol_to_widget(kcontrol);
+#else
 		snd_soc_dapm_kcontrol_widget(kcontrol);
+#endif
 	struct snd_soc_component *component =
 				snd_soc_dapm_to_component(widget->dapm);
 	struct soc_enum *e = (struct soc_enum *)kcontrol->private_value;
@@ -1348,6 +1356,11 @@ static int lpass_cdc_rx_macro_mclk_enable(
 			regmap_update_bits(regmap,
 				LPASS_CDC_RX_CLK_RST_CTRL_FS_CNT_CONTROL,
 				0x02, 0x00);
+			if (rx_priv->bypass_startup_pulse) {
+				regmap_update_bits(regmap,
+					LPASS_CDC_RX_CLK_RST_CTRL_FS_CNT_CONTROL,
+					0x80, 0x80);
+			}
 			regmap_update_bits(regmap,
 				LPASS_CDC_RX_CLK_RST_CTRL_FS_CNT_CONTROL,
 				0x01, 0x01);
@@ -1395,6 +1408,40 @@ exit:
 	mutex_unlock(&rx_priv->mclk_lock);
 	return ret;
 }
+
+#ifdef CONFIG_BOLERO_VER_4P0
+static int lpass_cdc_rx_macro_aif6_event(struct snd_soc_dapm_widget *w,
+			       struct snd_kcontrol *kcontrol, int event)
+{
+	struct snd_soc_component *component =
+			snd_soc_dapm_to_component(w->dapm);
+	struct device *rx_dev = NULL;
+	struct lpass_cdc_rx_macro_priv *rx_priv = NULL;
+
+	if (!lpass_cdc_rx_macro_get_data(component, &rx_dev, &rx_priv, __func__))
+		return -EINVAL;
+
+	switch (event) {
+	case SND_SOC_DAPM_PRE_PMU:
+		if (rx_priv->rx0_datahub_ch0) {
+			iowrite32(RX0_DATAHUB_CH0_HAPTICS_VAL, rx_priv->rx0_datahub_ch0);
+			dev_dbg(rx_dev, "%s: datahub ch0 register programmed for haptics\n",
+				__func__);
+		}
+		break;
+	case SND_SOC_DAPM_POST_PMD:
+		if (rx_priv->rx0_datahub_ch0) {
+			iowrite32(RX0_DATAHUB_CH0_RESET_VAL, rx_priv->rx0_datahub_ch0);
+			dev_dbg(rx_dev, "%s: datahub ch0 register reset\n",
+				__func__);
+		}
+		break;
+	default:
+		break;
+	}
+	return 0;
+}
+#endif
 
 static int lpass_cdc_rx_macro_mclk_event(struct snd_soc_dapm_widget *w,
 			       struct snd_kcontrol *kcontrol, int event)
@@ -2246,7 +2293,11 @@ static int lpass_cdc_rx_macro_mux_get(struct snd_kcontrol *kcontrol,
 			  struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_dapm_widget *widget =
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
+		snd_soc_dapm_kcontrol_to_widget(kcontrol);
+#else
 		snd_soc_dapm_kcontrol_widget(kcontrol);
+#endif
 	struct snd_soc_component *component =
 				snd_soc_dapm_to_component(widget->dapm);
 	struct device *rx_dev = NULL;
@@ -2264,7 +2315,11 @@ static int lpass_cdc_rx_macro_mux_put(struct snd_kcontrol *kcontrol,
 			  struct snd_ctl_elem_value *ucontrol)
 {
 	struct snd_soc_dapm_widget *widget =
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
+		snd_soc_dapm_kcontrol_to_widget(kcontrol);
+#else
 		snd_soc_dapm_kcontrol_widget(kcontrol);
+#endif
 	struct snd_soc_component *component =
 				snd_soc_dapm_to_component(widget->dapm);
 	struct soc_enum *e = (struct soc_enum *)kcontrol->private_value;
@@ -3945,8 +4000,15 @@ static const struct snd_soc_dapm_widget lpass_cdc_rx_macro_dapm_widgets[] = {
 	SND_SOC_DAPM_AIF_IN("RX AIF5 PB", "RX_MACRO_AIF5 Playback", 0,
 		SND_SOC_NOPM, 0, 0),
 
+#ifdef CONFIG_BOLERO_VER_4P0
+	SND_SOC_DAPM_AIF_IN_E("RX AIF6 PB", "RX_MACRO_AIF6 Playback", 0,
+		SND_SOC_NOPM, 0, 0,
+		lpass_cdc_rx_macro_aif6_event,
+		SND_SOC_DAPM_PRE_PMU),
+#else
 	SND_SOC_DAPM_AIF_IN("RX AIF6 PB", "RX_MACRO_AIF6 Playback", 0,
 		SND_SOC_NOPM, 0, 0),
+#endif
 
 	LPASS_CDC_RX_MACRO_DAPM_MUX("RX_MACRO RX0 MUX", LPASS_CDC_RX_MACRO_RX0, lpass_cdc_rx_macro_rx0),
 	LPASS_CDC_RX_MACRO_DAPM_MUX("RX_MACRO RX1 MUX", LPASS_CDC_RX_MACRO_RX1, lpass_cdc_rx_macro_rx1),
@@ -4553,7 +4615,11 @@ static const struct lpass_cdc_rx_macro_reg_mask_val
 static int lpass_cdc_rx_macro_init(struct snd_soc_component *component)
 {
 	struct snd_soc_dapm_context *dapm =
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
+				snd_soc_component_to_dapm(component);
+#else
 				snd_soc_component_get_dapm(component);
+#endif
 	int ret = 0;
 	struct device *rx_dev = NULL;
 	struct lpass_cdc_rx_macro_priv *rx_priv = NULL;
@@ -4584,7 +4650,11 @@ static int lpass_cdc_rx_macro_init(struct snd_soc_component *component)
 		dev_err(rx_dev, "%s: failed to add routes\n", __func__);
 		return ret;
 	}
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
+	ret = snd_soc_dapm_new_widgets(snd_soc_dapm_to_card(dapm));
+#else
 	ret = snd_soc_dapm_new_widgets(dapm->card);
+#endif
 	if (ret < 0) {
 		dev_err(rx_dev, "%s: failed to add widgets\n", __func__);
 		return ret;
@@ -4801,6 +4871,12 @@ static int lpass_cdc_rx_macro_probe(struct platform_device *pdev)
 			__func__, "qcom,default-clk-id");
 		default_clk_id = RX_CORE_CLK;
 	}
+
+	if (of_find_property(pdev->dev.of_node, "bypass-startup-pulse", NULL))
+		rx_priv->bypass_startup_pulse = true;
+	else
+		rx_priv->bypass_startup_pulse = false;
+
 	if (of_find_property(pdev->dev.of_node, is_used_rx_swr_gpio_dt,
 			     NULL)) {
 		ret = of_property_read_u32(pdev->dev.of_node,
@@ -4873,7 +4949,6 @@ static int lpass_cdc_rx_macro_probe(struct platform_device *pdev)
 	/* Check if DT property for RX0 DATA HUB CH0 physical address exists */
 	if (of_find_property(pdev->dev.of_node, "qcom,rx0-datahub-ch0-addr", NULL)) {
 		u32 rx0_datahub_addr = 0;
-		u32 reg_val = 0x82;
 
 		ret = of_property_read_u32(pdev->dev.of_node, "qcom,rx0-datahub-ch0-addr",
 					   &rx0_datahub_addr);
@@ -4891,20 +4966,8 @@ static int lpass_cdc_rx_macro_probe(struct platform_device *pdev)
 			return -ENOMEM;
 		}
 
-		/* Resume runtime before accessing register */
-		ret = lpass_cdc_runtime_resume(&pdev->dev);
-		if (ret) {
-			dev_err(&pdev->dev, "%s: runtime resume failed: %d\n", __func__, ret);
-			return ret;
-		}
-
-		/* Write 0x82 to the register */
-		iowrite32(reg_val, rx_priv->rx0_datahub_ch0);
-
-		/* Suspend runtime after accessing register */
-		lpass_cdc_runtime_suspend(&pdev->dev);
-			dev_dbg(&pdev->dev, "%s: rx0_datahub_ch0 mapped at physical addr 0x%x\n",
-				__func__, rx0_datahub_addr);
+		dev_dbg(&pdev->dev, "%s: rx0_datahub_ch0 mapped at physical addr 0x%x\n",
+			__func__, rx0_datahub_addr);
 		}
 #endif
 
