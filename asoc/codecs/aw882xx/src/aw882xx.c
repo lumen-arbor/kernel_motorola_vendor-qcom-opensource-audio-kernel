@@ -51,7 +51,7 @@ static unsigned int g_algo_copp_en = true;
 static unsigned int g_iv_output;
 
 static DEFINE_MUTEX(g_aw882xx_lock);
-struct aw_container *g_awinic_cfg;
+static struct aw_container *g_awinic_cfg;
 
 static const char *const aw882xx_switch[] = {"Disable", "Enable"};
 static const char *const aw882xx_spin[] = {"spin_0", "spin_90",
