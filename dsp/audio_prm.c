@@ -94,7 +94,6 @@ static int prm_gpr_send_pkt(struct gpr_pkt *pkt, wait_queue_head_t *wait)
 	int ret = 0;
 	int retry;
 	static uint32_t debug_token;
-
 	mutex_lock(&g_prm.lock);
 	pr_debug("%s: enter",__func__);
 
@@ -138,6 +137,7 @@ static int prm_gpr_send_pkt(struct gpr_pkt *pkt, wait_queue_head_t *wait)
 				msecs_to_jiffies(TIMEOUT_MS));
 		if (!ret) {
 			pr_err("%s: pkt send timeout\n", __func__);
+			panic("%s: audio pkt send timeout to DSP, triggering panic for ramdump!\n", __func__);
 			ret = -ETIMEDOUT;
 		} else if (atomic_read(&g_prm.status) > 0) {
 			pr_err("%s: DSP returned error %d\n", __func__,
