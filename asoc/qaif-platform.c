@@ -250,17 +250,27 @@ static int qaif_platform_pcmops_open(struct snd_soc_component *component,
 
 	dma_mem_info = qaif_mem_alloc_attach(component,
 					qaif_platform_aif_hardware.buffer_bytes_max);
-	if (!dma_mem_info)
-		return -ENOMEM;
+	if (!dma_mem_info) {
+		ret = -ENOMEM;
+		goto err_free_data;
+	}
 
-	clk_prepare_enable(drvdata->aud_dma_clk);
-	clk_prepare_enable(drvdata->aud_dma_mem_clk);
+	ret = clk_prepare_enable(drvdata->aud_dma_clk);
+	if (ret) {
+		dev_err(soc_runtime->dev, "failed to enable aud_dma_clk: %d\n", ret);
+		goto err_mem_dealloc;
+	}
 
+	ret = clk_prepare_enable(drvdata->aud_dma_mem_clk);
+	if (ret) {
+		dev_err(soc_runtime->dev, "failed to enable aud_dma_mem_clk: %d\n", ret);
+		goto err_clk_dma;
+	}
 
 	ret = qaif_init(component);
 	if (ret) {
 		dev_err(soc_runtime->dev, "qaif_init failed: %d\n", ret);
-		return -EINVAL;
+		goto err_clk_dma_mem;
 	}
 	drvdata->qaif_init_ref_cnt++;
 
@@ -294,10 +304,9 @@ static int qaif_platform_pcmops_open(struct snd_soc_component *component,
 	snd_pcm_set_runtime_buffer(substream, &substream->dma_buffer);
 	ret = snd_pcm_hw_constraint_integer(runtime, SNDRV_PCM_HW_PARAM_PERIODS);
 	if (ret < 0) {
-		kfree(data);
-		dev_err(soc_runtime->dev, "setting constraints failed: %d\n",
-			ret);
-		return -EINVAL;
+		dev_err(soc_runtime->dev, "setting constraints failed: %d\n", ret);
+		drvdata->qaif_init_ref_cnt--;
+		goto err_clk_dma_mem;
 	}
 	dev_dbg(soc_runtime->dev, "%s: runtime info - dma_area=%p, dma_addr=0x%llx, dma_bytes=%zu\n",
        __func__,
@@ -306,6 +315,16 @@ static int qaif_platform_pcmops_open(struct snd_soc_component *component,
        runtime->dma_bytes);
 
 	return 0;
+
+err_clk_dma_mem:
+	clk_disable_unprepare(drvdata->aud_dma_mem_clk);
+err_clk_dma:
+	clk_disable_unprepare(drvdata->aud_dma_clk);
+err_mem_dealloc:
+	qaif_mem_dealloc_detach(dma_mem_info);
+err_free_data:
+	kfree(data);
+	return ret;
 }
 
 static int qaif_platform_pcmops_close(struct snd_soc_component *component,
@@ -435,9 +454,6 @@ static int qaif_platform_pcmops_prepare(struct snd_soc_component *component,
 	const struct qaif_variant *v = drvdata->variant;
 	struct qaif_dmactl *dmactl;
 	struct regmap *map;
-	int bitwidth = 32;//snd_pcm_format_width(runtime->format);
-	unsigned int channels = runtime->channels;
-	unsigned int rate = runtime->rate;
 	int ret, idx, dir = substream->stream;
 	unsigned int dai_id = cpu_dai->driver->id;
 
@@ -452,10 +468,10 @@ static int qaif_platform_pcmops_prepare(struct snd_soc_component *component,
 		return -EINVAL;
 	}
 
-	clk_set_rate(drvdata->aud_dma_clk, rate * bitwidth * channels * 100);
-	clk_set_rate(drvdata->aud_dma_mem_clk, rate * bitwidth * channels * 100);
+	clk_set_rate(drvdata->aud_dma_clk, QAIF_DMA_CLOCK_FREQ);
+	clk_set_rate(drvdata->aud_dma_mem_clk, QAIF_DMA_CLOCK_FREQ);
 	dev_dbg(soc_runtime->dev, "setting aud_dma_clk & aud_dma_mem_clk to %u\n",
-		rate * bitwidth * channels * 100);
+				QAIF_DMA_CLOCK_FREQ);
 
 	ret = regmap_write(map, QAIF_SID_MAP_REG(dir, dai_id),
 				drvdata->smmu_csid_bits);
@@ -955,8 +971,6 @@ static int qaif_platform_pcmops_suspend(struct snd_soc_component *component)
 
 	regcache_cache_only(map, true);
 	regcache_mark_dirty(map);
-	clk_disable(drvdata->aud_dma_clk);
-	clk_disable(drvdata->aud_dma_mem_clk);
 	return 0;
 }
 
@@ -964,8 +978,6 @@ static int qaif_platform_pcmops_resume(struct snd_soc_component *component)
 {
 	struct qaif_drv_data *drvdata = snd_soc_component_get_drvdata(component);
 	struct regmap *map;
-	clk_enable(drvdata->aud_dma_clk);
-	clk_enable(drvdata->aud_dma_mem_clk);
 	map = drvdata->audio_qaif_map;
 
 	regcache_cache_only(map, false);
