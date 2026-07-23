@@ -187,6 +187,7 @@ struct aw882xx {
 
 	int reset_gpio;
 	int irq_gpio;
+	int rec_switch_en;
 	unsigned char fw_status;
 	unsigned char fw_retry_cnt;
 	unsigned char rw_reg_addr;	/* rw attr node store read addr */
@@ -214,4 +215,3 @@ int aw882xx_hw_reset(struct aw882xx *aw882xx);
 
 
 #endif
-

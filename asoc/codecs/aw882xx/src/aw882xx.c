@@ -30,6 +30,7 @@
 #include <sound/control.h>
 #include <linux/uaccess.h>
 #include <linux/vmalloc.h>
+#include <linux/gpio.h>
 
 #include "aw882xx.h"
 #include "aw882xx_log.h"
@@ -260,9 +261,15 @@ static int aw882xx_startup(struct snd_pcm_substream *substream,
 	aw_snd_soc_codec_t *codec = aw_get_codec(dai);
 	struct aw882xx *aw882xx =
 		aw_componet_codec_ops.codec_get_drvdata(codec);
+	int cur_index;
 
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
 		aw_dev_info(aw882xx->dev, "playback enter");
+		if (gpio_is_valid(aw882xx->rec_switch_en)) {
+			cur_index = aw882xx_dev_get_profile_index(aw882xx->aw_pa);
+			aw_dev_info(aw882xx->dev, "set rec_switch_en %s", cur_index == 0 ? "high" : "low");
+			gpio_set_value_cansleep(aw882xx->rec_switch_en, cur_index == 0 ? 1 : 0);
+		}
 		/*load cali re*/
 		aw882xx_dev_init_cali_re(aw882xx->aw_pa);
 	} else {
@@ -325,6 +332,10 @@ static void aw882xx_shutdown(struct snd_pcm_substream *substream,
 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
 		aw882xx->rate = 0;
 		aw_dev_info(aw882xx->dev, "stream playback");
+		if (gpio_is_valid(aw882xx->rec_switch_en)) {
+			aw_dev_info(aw882xx->dev, "set rec_switch_en low");
+			gpio_set_value_cansleep(aw882xx->rec_switch_en, 0);
+		}
 	} else {
 		aw_dev_info(aw882xx->dev, "stream capture");
 	}
@@ -2213,6 +2224,12 @@ static int aw882xx_parse_gpio_dt(struct aw882xx *aw882xx,
 		aw_dev_info(aw882xx->dev, "irq gpio provided ok.");
 
 
+	aw882xx->rec_switch_en = of_get_named_gpio(np, "rec-switch-en-gpio", 0);
+	if (aw882xx->rec_switch_en < 0)
+		aw_dev_info(aw882xx->dev, "no rec_switch_en gpio provided.");
+	else
+		aw_dev_info(aw882xx->dev, "rec_switch_en gpio provided ok.");
+
 	return 0;
 }
 
@@ -3023,6 +3040,13 @@ static int aw882xx_i2c_probe(struct i2c_client *i2c, const struct i2c_device_id 
 
 	/* hardware reset */
 	aw882xx_hw_reset(aw882xx);
+
+	if (gpio_is_valid(aw882xx->rec_switch_en)) {
+		if (devm_gpio_request_one(&i2c->dev, aw882xx->rec_switch_en, GPIOF_OUT_INIT_LOW, "aw882xx_rec_switch_en") == 0) {
+		} else {
+			aw_dev_err(&i2c->dev, "Failed to request rec_switch_en GPIO %d\n", aw882xx->rec_switch_en);
+		}
+	}
 
 	/* aw882xx chip id */
 	ret = aw882xx_read_chipid(aw882xx);
