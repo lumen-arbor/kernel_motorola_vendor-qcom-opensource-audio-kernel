@@ -34,6 +34,7 @@
 #define AW_I2C_RETRY_DELAY		5	/* 5 ms */
 
 #define ACF_BIN_NAME	"aw882xx_acf.bin"
+#define ACF_DVT2_BIN_NAME	"aw882xx_acf_dvt2.bin"
 
 #define AW882XX_RATES SNDRV_PCM_RATE_8000_48000
 #define AW882XX_FORMATS (SNDRV_PCM_FMTBIT_S16_LE | \
@@ -188,6 +189,7 @@ struct aw882xx {
 	int reset_gpio;
 	int irq_gpio;
 	int rec_switch_en;
+	bool use_dvt2_fw;
 	unsigned char fw_status;
 	unsigned char fw_retry_cnt;
 	unsigned char rw_reg_addr;	/* rw attr node store read addr */
