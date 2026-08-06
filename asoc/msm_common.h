@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2020-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 #ifndef _MSM_COMMON_H_
 #define _MSM_COMMON_H_
@@ -49,6 +49,7 @@ struct msm_common_pdata {
 	uint32_t mi2s_clk_attribute[MI2S_TDM_AUXPCM_MAX];
 	bool is_alsa_qaif_supported;
 	u32 mi2s_audio_intf;
+	bool tert_backend_use_senary;
 };
 
 int snd_card_notify_user(snd_card_status_t card_status);
@@ -73,4 +74,5 @@ int msm_common_snd_init(struct platform_device *pdev,
 void msm_common_snd_deinit(struct msm_common_pdata *pdata);
 
 int msm_common_dai_link_init(struct snd_soc_pcm_runtime *rtd);
+extern int msm_common_vote_against_sleep(bool enable);
 #endif

@@ -464,6 +464,25 @@ static int mi2s_tdm_hw_vote_req(struct msm_common_pdata *pdata, int enable)
 	return ret;
 }
 
+static int get_slot_width(snd_pcm_format_t format)
+{
+	int slot_width;
+
+	switch (format) {
+	case SNDRV_PCM_FORMAT_S24_LE:
+	case SNDRV_PCM_FORMAT_S24_3LE:
+	case SNDRV_PCM_FORMAT_S32_LE:
+		slot_width = 32;
+		break;
+	case SNDRV_PCM_FORMAT_S16_LE:
+	default:
+		slot_width = 16;
+		break;
+	}
+
+	return slot_width;
+}
+
 int msm_common_snd_hw_params(struct snd_pcm_substream *substream,
 				struct snd_pcm_hw_params *params)
 {
@@ -496,6 +515,9 @@ int msm_common_snd_hw_params(struct snd_pcm_substream *substream,
 		return ret;
 	}
 
+	if (index == TER_MI2S_TDM_AUXPCM && pdata && pdata->tert_backend_use_senary)
+		index = SEN_MI2S_TDM_AUXPCM;
+
 	if (index >= 0) {
 		mutex_lock(&pdata->lock[index]);
 		if (atomic_read(&pdata->lpass_intf_clk_ref_cnt[index]) == 0) {
@@ -507,8 +529,12 @@ int msm_common_snd_hw_params(struct snd_pcm_substream *substream,
 				if ( ret < 0)
 					goto done;
 
-				if (index == SEN_MI2S_TDM_AUXPCM)
+				if (codec_dai && codec_dai->name &&
+					strnstr(codec_dai->name, "wsa885x",
+						strlen(codec_dai->name))) {
 					slots = 0x04;
+					slot_width = 32;
+				}
 
 				intf_clk_cfg.clk_id = ret;
 				intf_clk_cfg.clk_freq_in_hz = rate * slot_width * slots;
@@ -534,35 +560,36 @@ int msm_common_snd_hw_params(struct snd_pcm_substream *substream,
 					goto done;
 				}
 			} else if ((strnstr(stream_name, "QAIF-QAIF", strlen(stream_name)))) {
-				slots = pdata->tdm_max_slots;
 				rate = params_rate(params);
 
 				ret = get_aud_intf_clk_id((enum qaif_intf_index)index);
 				if ( ret < 0)
 					goto done;
 
-				if (index == SEN_MI2S_TDM_AUXPCM || index == 4)
+				/*
+				 * Derive num_slots and slot_width from the stream
+				 * parameters instead of hardcoding them.
+				 */
+				slots = params_channels(params);
+				if (slots <= 0) {
+					pr_err("%s: invalid channel count %d\n",
+						__func__, slots);
+					ret = -EINVAL;
+					goto done;
+				}
+
+				/* Derive slot_width from audio format */
+				slot_width = get_slot_width(params_format(params));
+
+				if (codec_dai && codec_dai->name &&
+					strnstr(codec_dai->name, "wsa885x",
+						strlen(codec_dai->name))) {
 					slots = 0x04;
+					slot_width = 32;
+				}
 
 				intf_clk_cfg.clk_id = ret;
-				if (pdata->mi2s_audio_intf) {
-					switch (params_format(params)) {
-					case SNDRV_PCM_FORMAT_S24_LE:
-					case SNDRV_PCM_FORMAT_S24_3LE:
-					case SNDRV_PCM_FORMAT_S32_LE:
-						slot_width = 32;
-						break;
-					case SNDRV_PCM_FORMAT_S16_LE:
-					default:
-						slot_width = 16;
-					pr_debug("%s: bitwidth set to default : %d\n",
-							__func__, slot_width);
-					}
-
-					intf_clk_cfg.clk_freq_in_hz = rate * slot_width * MI2S_NUM_CHANNELS;
-				}
-				else
-					intf_clk_cfg.clk_freq_in_hz = rate * slot_width * slots;
+				intf_clk_cfg.clk_freq_in_hz = rate * slot_width * slots;
 				intf_clk_cfg.clk_attri = pdata->tdm_clk_attribute[index];
 				intf_clk_cfg.clk_root = 0;
 
@@ -592,18 +619,7 @@ int msm_common_snd_hw_params(struct snd_pcm_substream *substream,
 
 				intf_clk_cfg.clk_id =  ret;
 				rate = params_rate(params);
-				switch (params_format(params)) {
-				case SNDRV_PCM_FORMAT_S24_LE:
-				case SNDRV_PCM_FORMAT_S24_3LE:
-				case SNDRV_PCM_FORMAT_S32_LE:
-					sample_width = 32;
-					break;
-				case SNDRV_PCM_FORMAT_S16_LE:
-				default:
-					sample_width = 16;
-					pr_debug("%s: bitwidth set to default : %d\n",
-							__func__, sample_width);
-				}
+				sample_width = get_slot_width(params_format(params));
 
 				intf_clk_cfg.clk_freq_in_hz = rate *
 					MI2S_NUM_CHANNELS * sample_width;
@@ -637,9 +653,13 @@ int msm_common_snd_hw_params(struct snd_pcm_substream *substream,
 		atomic_inc(&pdata->lpass_intf_clk_ref_cnt[index]);
 done:
 		mutex_unlock(&pdata->lock[index]);
-		if (strnstr(codec_dai->name, "wsa885x", strlen(stream_name))) {
-			snd_soc_dai_set_tdm_slot(codec_dai, 0x0f, 0b11, 0x04, slot_width);
-			snd_soc_dai_set_sysclk(codec_dai, 0, rate * 0X04 * slot_width, 0);
+		if (!ret && codec_dai && codec_dai->name &&
+			strnstr(codec_dai->name, "wsa885x", strlen(codec_dai->name))) {
+			rate = params_rate(params);
+			slots = 0x04;
+			slot_width = 32;
+			snd_soc_dai_set_tdm_slot(codec_dai, 0x0f, 0b11, slots, slot_width);
+			snd_soc_dai_set_sysclk(codec_dai, 0, rate * slots * slot_width, 0);
 		}
 	}
 	return ret;
@@ -653,6 +673,9 @@ int msm_common_snd_startup(struct snd_pcm_substream *substream)
 	struct msm_common_pdata *pdata = msm_common_get_pdata(card);
 	const char *stream_name = rtd->dai_link->stream_name;
 	int index = get_mi2s_tdm_auxpcm_intf_index(stream_name);
+
+	if (index == TER_MI2S_TDM_AUXPCM && pdata && pdata->tert_backend_use_senary)
+		index = SEN_MI2S_TDM_AUXPCM;
 
 	dev_dbg(rtd->card->dev,
 		"%s: substream = %s  stream = %d\n",
@@ -697,6 +720,9 @@ void msm_common_snd_shutdown(struct snd_pcm_substream *substream)
 	int index = get_mi2s_tdm_auxpcm_intf_index(stream_name);
 	struct clk_cfg intf_clk_cfg;
 	unsigned int rate = runtime->rate;
+
+	if (index == TER_MI2S_TDM_AUXPCM && pdata && pdata->tert_backend_use_senary)
+		index = SEN_MI2S_TDM_AUXPCM;
 
 	memset(&intf_clk_cfg, 0, sizeof(struct clk_cfg));
 	pr_debug("%s(): substream = %s  stream = %d\n", __func__,
@@ -933,12 +959,20 @@ int msm_common_snd_init(struct platform_device *pdev, struct snd_soc_card *card)
 		}
 	}
 
+	common_pdata->tert_backend_use_senary = of_property_read_bool(pdev->dev.of_node,
+			"qcom,tert-backend-use-senary");
+
 	common_pdata->mi2s_gpio_p[PRI_MI2S_TDM_AUXPCM] = of_parse_phandle(pdev->dev.of_node,
 			"qcom,pri-mi2s-gpios", 0);
 	common_pdata->mi2s_gpio_p[SEC_MI2S_TDM_AUXPCM] = of_parse_phandle(pdev->dev.of_node,
 			"qcom,sec-mi2s-gpios", 0);
-	common_pdata->mi2s_gpio_p[TER_MI2S_TDM_AUXPCM] = of_parse_phandle(pdev->dev.of_node,
-			"qcom,tert-mi2s-gpios", 0);
+	if (common_pdata->tert_backend_use_senary) {
+		common_pdata->mi2s_gpio_p[TER_MI2S_TDM_AUXPCM] = of_parse_phandle(pdev->dev.of_node,
+				"qcom,sen-mi2s-gpios", 0);
+	} else {
+		common_pdata->mi2s_gpio_p[TER_MI2S_TDM_AUXPCM] = of_parse_phandle(pdev->dev.of_node,
+				"qcom,tert-mi2s-gpios", 0);
+	}
 	common_pdata->mi2s_gpio_p[QUAT_MI2S_TDM_AUXPCM] = of_parse_phandle(pdev->dev.of_node,
 			"qcom,quat-mi2s-gpios", 0);
 	common_pdata->mi2s_gpio_p[QUIN_MI2S_TDM_AUXPCM] = of_parse_phandle(pdev->dev.of_node,
@@ -1278,17 +1312,15 @@ static int msm_lpi_logging_enable_get(struct snd_kcontrol *kcontrol,
 	return 0;
 }
 
-static int msm_vote_against_sleep_ctl_put(struct snd_kcontrol *kcontrol,
-		struct snd_ctl_elem_value *ucontrol)
+int msm_common_vote_against_sleep(bool enable)
 {
 	int ret = 0;
 
 	mutex_lock(&vote_against_sleep_lock);
-	vote_against_sleep_enable = ucontrol->value.integer.value[0];
 	pr_debug("%s: vote against sleep enable: %d sleep cnt: %d", __func__,
-			vote_against_sleep_enable, vote_against_sleep_cnt);
+			enable, vote_against_sleep_cnt);
 
-	if (vote_against_sleep_enable) {
+	if (enable) {
 		vote_against_sleep_cnt++;
 		if (vote_against_sleep_cnt ==  1) {
 			ret = audio_prm_set_vote_against_sleep(1);
@@ -1308,6 +1340,14 @@ static int msm_vote_against_sleep_ctl_put(struct snd_kcontrol *kcontrol,
 	pr_debug("%s: vote against sleep vote ret: %d\n", __func__, ret);
 	mutex_unlock(&vote_against_sleep_lock);
 	return ret;
+}
+EXPORT_SYMBOL_GPL(msm_common_vote_against_sleep);
+
+static int msm_vote_against_sleep_ctl_put(struct snd_kcontrol *kcontrol,
+		struct snd_ctl_elem_value *ucontrol)
+{
+	vote_against_sleep_enable = ucontrol->value.integer.value[0];
+	return msm_common_vote_against_sleep(vote_against_sleep_enable);
 }
 
 static int msm_vote_against_sleep_ctl_get(struct snd_kcontrol *kcontrol,
