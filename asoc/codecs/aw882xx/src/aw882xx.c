@@ -267,8 +267,13 @@ static int aw882xx_startup(struct snd_pcm_substream *substream,
 		aw_dev_info(aw882xx->dev, "playback enter");
 		if (gpio_is_valid(aw882xx->rec_switch_en)) {
 			cur_index = aw882xx_dev_get_profile_index(aw882xx->aw_pa);
-			aw_dev_info(aw882xx->dev, "set rec_switch_en %s", cur_index == 0 ? "high" : "low");
-			gpio_set_value_cansleep(aw882xx->rec_switch_en, cur_index == 0 ? 1 : 0);
+			if (cur_index == 0 || cur_index == 1) {
+				aw_dev_info(aw882xx->dev, "set rec_switch_en to high");
+				gpio_set_value_cansleep(aw882xx->rec_switch_en, 1);
+			} else {
+				aw_dev_info(aw882xx->dev, "set rec_switch_en to low");
+				gpio_set_value_cansleep(aw882xx->rec_switch_en, 0);
+			}
 		}
 		/*load cali re*/
 		aw882xx_dev_init_cali_re(aw882xx->aw_pa);
@@ -3052,9 +3057,9 @@ static int aw882xx_i2c_probe(struct i2c_client *i2c, const struct i2c_device_id 
 	aw882xx_hw_reset(aw882xx);
 
 	if (gpio_is_valid(aw882xx->rec_switch_en)) {
-		if (devm_gpio_request_one(&i2c->dev, aw882xx->rec_switch_en, GPIOF_OUT_INIT_LOW, "aw882xx_rec_switch_en") == 0) {
-		} else {
-			aw_dev_err(&i2c->dev, "Failed to request rec_switch_en GPIO %d\n", aw882xx->rec_switch_en);
+		if (devm_gpio_request_one(&i2c->dev, aw882xx->rec_switch_en, GPIOF_OUT_INIT_LOW, "aw882xx_rec_switch_en") != 0) {
+			aw_dev_err(&i2c->dev, "Failed to request rec_switch_en GPIO %d", aw882xx->rec_switch_en);
+			aw882xx->rec_switch_en = -EINVAL;
 		}
 	}
 
