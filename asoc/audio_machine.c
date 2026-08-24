@@ -1213,22 +1213,20 @@ static struct snd_soc_dai_link msm_va_cdc_dma_be_dai_links[] = {
 static struct snd_soc_dai_link msm_mi2s_dai_links[] = {
 #if IS_ENABLED(CONFIG_SND_SOC_AW882XX_PRI_MI2S)
 	{
-		.name = LPASS_BE_PRI_MI2S_RX,
-		.stream_name = LPASS_BE_PRI_MI2S_RX,
+		.id = MSM_AUDIO_BE_PRI_MI2S_RX,
 		.playback_only = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-				SND_SOC_DPCM_TRIGGER_POST},
+			SND_SOC_DPCM_TRIGGER_POST},
 		.ops = &msm_common_be_ops,
 		.ignore_suspend = 1,
 		.ignore_pmdown_time = 1,
 		SND_SOC_DAILINK_REG(pri_mi2s_rx_aw882xx),
 	},
 	{
-		.name = LPASS_BE_PRI_MI2S_TX,
-		.stream_name = LPASS_BE_PRI_MI2S_TX,
+		.id = MSM_AUDIO_BE_PRI_MI2S_TX,
 		.capture_only = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
-				SND_SOC_DPCM_TRIGGER_POST},
+			SND_SOC_DPCM_TRIGGER_POST},
 		.ops = &msm_common_be_ops,
 		.ignore_suspend = 1,
 		SND_SOC_DAILINK_REG(pri_mi2s_tx_aw882xx),
