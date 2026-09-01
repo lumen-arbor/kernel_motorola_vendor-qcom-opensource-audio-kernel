@@ -11,7 +11,6 @@
 #include <linux/sched.h>
 #include <linux/delay.h>
 #include <linux/jiffies.h>
-#include <linux/ktime.h>
 #include <linux/of.h>
 #include <linux/of_platform.h>
 #include <ipc/gpr-lite.h>
@@ -137,14 +136,7 @@ static int prm_gpr_send_pkt(struct gpr_pkt *pkt, wait_queue_head_t *wait)
 				(g_prm.resp_received),
 				msecs_to_jiffies(TIMEOUT_MS));
 		if (!ret) {
-			u64 uptime_ms = ktime_get_boottime_ns() / 1000000;
 			pr_err("%s: pkt send timeout\n", __func__);
-			if (uptime_ms < 120000) {
-				pr_err("%s: audio pkt send timeout to DSP during boot phase (uptime %llu ms), skipping panic\n",
-				       __func__, (unsigned long long)uptime_ms);
-			} else {
-				panic("%s: audio pkt send timeout to DSP, triggering panic for ramdump!\n", __func__);
-			}
 			ret = -ETIMEDOUT;
 		} else if (atomic_read(&g_prm.status) > 0) {
 			pr_err("%s: DSP returned error %d\n", __func__,
