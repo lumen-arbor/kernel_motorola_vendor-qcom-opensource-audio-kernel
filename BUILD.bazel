@@ -5,6 +5,14 @@ package(
 )
 
 load("//build/kernel/kleaf:kernel.bzl", "ddk_headers")
+load("@rules_devicetree//devicetree:devicetree_library.bzl", "devicetree_library")
+
+devicetree_library(
+    name = "audio_dt_headers",
+    hdrs = glob(["include/bindings/*.h"]),
+    includes = ["include"],
+    visibility = ["//vendor/qcom/opensource/audio-devicetree:__pkg__"],
+)
 
 ddk_headers(
     name = "audio_common_headers",
