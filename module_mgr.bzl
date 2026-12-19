@@ -128,7 +128,7 @@ def _define_target_modules(target, variant, registry, modules, product = None, c
     pkg_files(
         name = rule_prefix + "_dist_files",
         srcs = submodule_rules,
-        visibility = ["//visibility:private"],
+        visibility = ["//soc-repo:__pkg__"],
         strip_prefix = strip_prefix.files_only(),
     )
 
