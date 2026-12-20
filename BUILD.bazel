@@ -29,7 +29,6 @@ ddk_headers(
     hdrs = glob([
         "asoc/**/*.h",
         "dsp/**/*.h",
-        "ipc/**/*.h",
         "soc/**/*.h"
     ]),
     includes = ["asoc/codecs/aw882xx/inc"]
